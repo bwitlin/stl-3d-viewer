@@ -25,7 +25,8 @@ page. Publish it as a claude.ai Artifact or host the folder anywhere static.
    It checks every STL, prints triangles, size and sha256 per part, and prints the publish arguments.
 4. **Look at it first.** Serve the folder (`python3 -m http.server -d <out_dir>`) and check: no console
    errors; every part toggle; explode at 100% with every part on (every part visible, none inside another,
-   all on screen); all three cut directions; desktop and phone window sizes.
+   all on screen); all three cut directions; desktop and phone window sizes (on a phone the model stays framed above the bottom sheet, and the sheet folds away
+   and back with its handle).
 5. **Publish** with the Artifact tool using the printed `file_path` and `files`. Artifacts start private.
 6. **Hand over** the link, a screenshot and the STL paths.
 

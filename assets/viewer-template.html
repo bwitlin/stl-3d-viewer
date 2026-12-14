@@ -44,20 +44,44 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
 .note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0; }
 #status { position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 13px var(--mono); color: var(--muted); text-align: center; max-width: 80vw; }
 #status.bad { color: var(--bad); }
+/* Head: title plus a show/hide button. Collapsed, the panel keeps only the head and the Explode slider. */
+.head { display: flex; align-items: flex-start; gap: 10px; }
+.head > div { flex: 1; min-width: 0; }
+#fold { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--fg); cursor: pointer; display: grid; place-items: center; }
+#fold:hover { background: rgba(255,255,255,0.12); }
+.panel.collapsed #fold svg { transform: rotate(180deg); }
+.more { display: contents; }
+#primary:empty { display: none; }
+.panel.collapsed .more { display: none; }
+.panel.collapsed .sub { display: none; }
+.grab { display: none; }
 @media (max-width: 640px) {
-  .panel { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); width: auto; max-height: 44%; }
+  /* Bottom sheet with a grab handle (Google Maps, Apple Maps, AllTrails pattern). Starts collapsed so the model gets the screen. */
+  .panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 62%; border-radius: 16px 16px 0 0; border-bottom: 0;
+    padding: 6px 16px calc(env(safe-area-inset-bottom, 0px) + 12px); gap: 10px; }
+  .grab { display: block; align-self: center; width: 44px; height: 22px; border: 0; background: none; cursor: pointer; padding: 0; position: relative; }
+  .grab::before { content: ""; position: absolute; left: 4px; right: 4px; top: 8px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.35); }
+  h1 { font-size: 16px; }
+  #fold svg { transform: rotate(180deg); }   /* the sheet opens upward: arrow points down to hide, up to show */
+  .panel.collapsed #fold svg { transform: none; }
 }
 </style>
 
 <div id="stage" title="Drag to turn. Scroll or pinch to zoom. To move: Shift-drag, Shift with a two-finger trackpad swipe, right-drag, or two fingers on a touch screen."></div>
 <div id="status">Loading model…</div>
 
-<aside class="panel" aria-label="View controls">
-  <div>
-    <h1 id="title"></h1>
-    <p class="sub" id="subtitle"></p>
-    <p class="sub" id="size"></p>
+<aside class="panel" id="panel" aria-label="View controls">
+  <button class="grab" id="grab" aria-label="Show or hide the controls"></button>
+  <div class="head">
+    <div>
+      <h1 id="title"></h1>
+      <p class="sub" id="subtitle"></p>
+      <p class="sub" id="size"></p>
+    </div>
+    <button id="fold" aria-expanded="true" aria-controls="more" title="Hide the controls"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
+  <div id="primary"></div>
+  <div class="more" id="more">
   <div class="group"><span class="label">View</span><div class="row" id="views"></div></div>
   <div class="group"><span class="label">Lines over the surface</span>
     <div class="row">
@@ -72,6 +96,7 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
     <div class="slider"><input id="cut" type="range" min="0" max="1000" step="1" value="0" aria-label="Section cut position"><span id="cutv">off</span></div>
   </div>
   <p class="note" id="notes" hidden></p>
+  </div>
 </aside>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
@@ -203,13 +228,27 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
     const [a0, b0, c0] = m(CONFIG.bounds.min, eb.min), [a1, b1, c1] = m(CONFIG.bounds.max, eb.max);
     const fb = new THREE.Box3(new THREE.Vector3(a0, c0 - z0, -b1), new THREE.Vector3(a1, c1 - z0, -b0));
     const sz = fb.getSize(new THREE.Vector3());
-    return { c: fb.getCenter(new THREE.Vector3()), dist: Math.max(sz.x, sz.y, sz.z) * 2.3 };
+    return { c: fb.getCenter(new THREE.Vector3()), dist: Math.max(sz.x, sz.y, sz.z) * 2.3, box: fb };
+  }
+  // fitW, fitH: the share of the screen width and height the controls leave free (set in resize()).
+  let fitW = 1, fitH = 1;
+  // Distance that fits the box's eight corners, as seen from direction dir, inside the free part of the screen with a margin.
+  function fitDist(fr, dir) {
+    const fwd = dir.clone().negate(), rt = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    if (rt.lengthSq() < 1e-6) rt.set(1, 0, 0);
+    const up = new THREE.Vector3().crossVectors(rt, fwd), tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const tanV = tv * fitH / 1.12, tanH = tv * camera.aspect * fitW / 1.12, b = fr.box; let d = 0;
+    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+      const v = new THREE.Vector3(x, y, z).sub(fr.c);
+      d = Math.max(d, v.dot(dir) + Math.abs(v.dot(rt)) / tanH, v.dot(dir) + Math.abs(v.dot(up)) / tanV);
+    }
+    return d;
   }
   let anim = null, view = 0;   // view: the preset in use, or null once the user moves the camera
   function goTo(i, instant) {
     view = i;
     const dir = new THREE.Vector3(...views[i][1]).normalize();
-    const fr = frame(), t1 = fr.c.clone(), p1 = fr.c.clone().addScaledVector(dir, fr.dist * Math.max(1, 1.1 / camera.aspect));   // back off on tall, narrow screens so the width fits
+    const fr = frame(), t1 = fr.c.clone(), p1 = fr.c.clone().addScaledVector(dir, fitDist(fr, dir));   // fills the part of the screen the controls leave free
     controls.maxDistance = Math.max(controls.maxDistance, t1.distanceTo(p1) * 3);   // never clamp a framed view closer than asked
     const t0 = controls.target.clone(), p0 = camera.position.clone();
     $("views").querySelectorAll(".chip").forEach((b, j) => b.setAttribute("aria-pressed", j === i));
@@ -263,7 +302,7 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
     inp.addEventListener("input", () => { explodeF = inp.value / 100; parts.forEach(placeExplode);
       out.textContent = explodeF > 0 ? Math.round(explodeF * 100) + "% apart" : "together";
       if (view !== null) goTo(view, true); });
-    $("parts").after(wrap);
+    $("primary").append(wrap);   // kept above the fold so it stays reachable when the controls are hidden
   }
 
   // Trackpad pan: Shift plus a light two-finger swipe moves the model with the fingers (no click needed).
@@ -297,17 +336,28 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
   });
   $("cut").addEventListener("input", applyCut);
 
-  // Keep the model clear of the panel: shift right on wide screens, lift above the bottom sheet on phones,
-  // and refit the current preset view whenever the window changes shape.
+  // Show/hide the controls. Phones start with the sheet collapsed (title and Explode only) so the model gets the screen.
+  const panel = $("panel"), phone = () => stage.clientWidth <= 640;
+  function setFold(collapsed) {
+    panel.classList.toggle("collapsed", collapsed);
+    $("fold").setAttribute("aria-expanded", !collapsed); $("fold").title = collapsed ? "Show the controls" : "Hide the controls";
+  }
+  $("fold").onclick = () => setFold(!panel.classList.contains("collapsed"));
+  $("grab").onclick = $("fold").onclick;
+  setFold(phone());
+
+  // Keep the model clear of the panel, measured from the panel itself: shift right of the side panel on wide screens,
+  // centre the model in the space above the sheet on phones, and refit the current preset view whenever either changes.
   function resize() {
     const w = stage.clientWidth, h = Math.max(1, stage.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h;
-    if (w > 900) camera.setViewOffset(w, h, -160, 0, w, h);
-    else if (w <= 640) camera.setViewOffset(w, h, 0, h * 0.2, w, h);
-    else camera.clearViewOffset();
+    const r = panel.getBoundingClientRect();
+    if (phone()) { const free = Math.max(1, h - r.height); camera.setViewOffset(w, h, 0, r.height / 2, w, h); fitW = 1; fitH = free / h; }
+    else if (w > 900 && !panel.classList.contains("collapsed")) { camera.setViewOffset(w, h, -(r.right) / 2, 0, w, h); fitW = (w - r.right) / w; fitH = 1; }
+    else { camera.clearViewOffset(); fitW = 1; fitH = 1; }
     camera.updateProjectionMatrix();
     if (view !== null) goTo(view, true);
   }
-  new ResizeObserver(resize).observe(stage); resize();
+  new ResizeObserver(resize).observe(stage); new ResizeObserver(resize).observe(panel); resize();
 
   // First load: every part that starts shown. The progress total comes from the real file sizes.
   const first = parts.filter(shown), total = first.reduce((s, p) => s + p.bytes, 0); let got = 0;

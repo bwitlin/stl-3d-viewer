@@ -43,8 +43,8 @@ charger that charges them. The banks, charger, cables and screws are stand-ins. 
 ### AP2 coupler
 
 My two-machine diverter for the xTool SafetyPro AP2 Max fume extractor: a dial turns a geared flap that picks which
-hose is live, with a center "both open" position. All eleven printed parts are shown, exploded along the dial axis
-in assembly order. Not made by or affiliated with xTool.
+hose is live, with a center "both open" position. All eleven printed parts and the
+magnets are shown, seen from the back, exploded along the dial axis in assembly order. Not made by or affiliated with xTool.
 
 | ![AP2 coupler, assembled](images/ap2-assembled.jpg) | ![AP2 coupler, exploded](images/ap2-exploded.jpg) |
 |---|---|
