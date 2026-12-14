@@ -33,18 +33,20 @@ and the plate, light and cable are approximate stand-ins.
 
 ### Charger dock
 
-My own dock for an Anker Prime charger and power banks, with stand-ins for the bought parts.
-Not an Anker product and not affiliated with Anker.
+My desk dock that stands Anker Prime power banks upright with their screens visible and hides the Anker Prime
+charger that charges them. The banks, charger, cables and screws are stand-ins. Not made by or affiliated with Anker.
 
 | ![Charger dock, assembled](images/dock-assembled.jpg) | ![Charger dock, exploded](images/dock-exploded.jpg) |
 |---|---|
 | Assembled | Exploded |
 
-### AP2 coupler housing
+### AP2 coupler
 
-My own accessory design for AirPods Pro 2, showing four housing parts. Not affiliated with Apple.
+My two-machine diverter for the xTool SafetyPro AP2 Max fume extractor: a dial turns a geared flap that picks which
+hose is live, with a center "both open" position. All eleven printed parts are shown, exploded along the dial axis
+in assembly order. Not made by or affiliated with xTool.
 
-| ![AP2 coupler housing, assembled](images/ap2-assembled.jpg) | ![AP2 coupler housing, exploded](images/ap2-exploded.jpg) |
+| ![AP2 coupler, assembled](images/ap2-assembled.jpg) | ![AP2 coupler, exploded](images/ap2-exploded.jpg) |
 |---|---|
 | Assembled | Exploded |
 
