@@ -210,7 +210,8 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
         p.loading = fetchModel(p.url, (n) => progress && progress(n))
           .then((buf) => { build(p, buf); })
           .catch(() => { p.want = false; say("“" + p.name + "” did not load. Turn it on again to retry.", true); })
-          .finally(() => { p.loading = null; if (!parts.some((q) => q.loading)) { if (!status.classList.contains("bad")) status.hidden = true; progress = null; } refresh(); });
+          .finally(() => { p.loading = null; refresh();
+            if (!parts.some((q) => q.loading)) { if (!status.classList.contains("bad")) status.hidden = true; progress = null; if (view !== null) goTo(view); } });
       }
     });
   }
@@ -232,23 +233,38 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
   }
   // fitW, fitH: the share of the screen width and height the controls leave free (set in resize()).
   let fitW = 1, fitH = 1;
-  // Distance that fits the box's eight corners, as seen from direction dir, inside the free part of the screen with a margin.
-  function fitDist(fr, dir) {
+  // Tight fit: points on every shown part's surface (where it sits now, exploded or not), seen from direction dir.
+  // The target moves to the middle of what is drawn and the distance is the closest that keeps every corner inside
+  // the free part of the screen with a small margin. Before any part has loaded, the overall box stands in.
+  function fitView(fr, dir) {
     const fwd = dir.clone().negate(), rt = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
     if (rt.lengthSq() < 1e-6) rt.set(1, 0, 0);
     const up = new THREE.Vector3().crossVectors(rt, fwd), tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    const tanV = tv * fitH / 1.12, tanH = tv * camera.aspect * fitW / 1.12, b = fr.box; let d = 0;
-    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
-      const v = new THREE.Vector3(x, y, z).sub(fr.c);
-      d = Math.max(d, v.dot(dir) + Math.abs(v.dot(rt)) / tanH, v.dot(dir) + Math.abs(v.dot(up)) / tanV);
+    const tanV = tv * fitH / 1.08, tanH = tv * camera.aspect * fitW / 1.08, pts = [];
+    const corners = (b, m) => { for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const v = new THREE.Vector3(x, y, z); if (m) v.applyMatrix4(m); pts.push(v); } };
+    root.updateMatrixWorld(true);
+    parts.forEach((p) => { if (!(p.grp && p.grp.visible)) return;   // up to ~1500 surface points per part: tighter than its box
+      const pos = p.geo.attributes.position, step = Math.max(1, Math.floor(pos.count / 1500));
+      for (let k = 0; k < pos.count; k += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(p.grp.matrixWorld)); });
+    if (!pts.length) corners(fr.box);
+    let t = fr.c.clone(), d = 0;
+    const fitD = () => { d = 0; for (const p of pts) { const v = p.clone().sub(t);
+      d = Math.max(d, v.dot(dir) + Math.abs(v.dot(rt)) / tanH, v.dot(dir) + Math.abs(v.dot(up)) / tanV); } };
+    fitD();
+    for (let pass = 0; pass < 4; pass++) {   // centre what the camera actually sees (perspective), then refit
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) { const v = p.clone().sub(t), k = d - v.dot(dir), x = v.dot(rt) / k, y = v.dot(up) / k;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      t.addScaledVector(rt, (x0 + x1) / 2 * d).addScaledVector(up, (y0 + y1) / 2 * d);
+      fitD();
     }
-    return d;
+    return { t, d };
   }
   let anim = null, view = 0;   // view: the preset in use, or null once the user moves the camera
   function goTo(i, instant) {
     view = i;
     const dir = new THREE.Vector3(...views[i][1]).normalize();
-    const fr = frame(), t1 = fr.c.clone(), p1 = fr.c.clone().addScaledVector(dir, fitDist(fr, dir));   // fills the part of the screen the controls leave free
+    const fit = fitView(frame(), dir), t1 = fit.t, p1 = fit.t.clone().addScaledVector(dir, fit.d);   // fills the part of the screen the controls leave free
     controls.maxDistance = Math.max(controls.maxDistance, t1.distanceTo(p1) * 3);   // never clamp a framed view closer than asked
     const t0 = controls.target.clone(), p0 = camera.position.clone();
     $("views").querySelectorAll(".chip").forEach((b, j) => b.setAttribute("aria-pressed", j === i));
