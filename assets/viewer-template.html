@@ -1,0 +1,319 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>__TITLE__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* stl-3d-viewer template. Full-screen lit stage, one floating control panel (bottom sheet on phones). Dark studio look on purpose. */
+:root {
+  --stage-top: #2b3644; --stage-bot: #12171e;
+  --panel: rgba(18, 23, 30, 0.86); --line: rgba(255,255,255,0.12);
+  --fg: #e9edf2; --muted: #9aa6b4; --accent: #4fb3ff; --accent-ink: #06121d; --bad: #ff8a7a;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--stage-bot); color: var(--fg); font-family: var(--sans); overflow: hidden; }
+#stage { position: fixed; inset: 0; background: radial-gradient(120% 90% at 50% 20%, var(--stage-top), var(--stage-bot)); }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.panel {
+  position: fixed; z-index: 5;
+  top: calc(env(safe-area-inset-top, 0px) + 14px); left: max(14px, env(safe-area-inset-left, 0px));
+  width: 300px; max-height: calc(100% - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 12px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: 0.01em; text-wrap: balance; }
+.sub { margin: 2px 0 0; font: 12px/1.45 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+button.chip {
+  font: 500 12.5px var(--sans); color: var(--fg); background: rgba(255,255,255,0.06); min-height: 32px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer;
+}
+button.chip:hover { background: rgba(255,255,255,0.12); }
+button.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; vertical-align: -1px; margin-right: 6px; border: 1px solid rgba(0,0,0,0.4); }
+.slider { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0; }
+#status { position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 13px var(--mono); color: var(--muted); text-align: center; max-width: 80vw; }
+#status.bad { color: var(--bad); }
+@media (max-width: 640px) {
+  .panel { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); width: auto; max-height: 44%; }
+}
+</style>
+
+<div id="stage" title="Drag to turn. Scroll or pinch to zoom. To move: Shift-drag, Shift with a two-finger trackpad swipe, right-drag, or two fingers on a touch screen."></div>
+<div id="status">Loading model…</div>
+
+<aside class="panel" aria-label="View controls">
+  <div>
+    <h1 id="title"></h1>
+    <p class="sub" id="subtitle"></p>
+    <p class="sub" id="size"></p>
+  </div>
+  <div class="group"><span class="label">View</span><div class="row" id="views"></div></div>
+  <div class="group"><span class="label">Lines over the surface</span>
+    <div class="row">
+      <button class="chip" id="l-edges" aria-pressed="true" title="Dark lines on every sharp edge">Feature edges</button>
+      <button class="chip" id="l-wire" aria-pressed="false" title="Every triangle of the print file">Full wireframe</button>
+    </div>
+  </div>
+  <div class="group"><span class="label">Material</span><div class="row" id="mats"></div></div>
+  <div class="group"><span class="label">Parts</span><div class="row" id="parts"></div></div>
+  <div class="group"><span class="label">Section cut</span>
+    <div class="row" id="axes"></div>
+    <div class="slider"><input id="cut" type="range" min="0" max="1000" step="1" value="0" aria-label="Section cut position"><span id="cutv">off</span></div>
+  </div>
+  <p class="note" id="notes" hidden></p>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+/*__CONFIG__*/
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const status = $("status");
+  const say = (msg, bad) => { status.hidden = false; status.textContent = msg; status.classList.toggle("bad", !!bad); };
+  $("title").textContent = CONFIG.title; $("subtitle").textContent = CONFIG.subtitle || "";
+  if (CONFIG.notes) { $("notes").textContent = CONFIG.notes; $("notes").hidden = false; }
+  if (!window.THREE || !THREE.STLLoader || !THREE.OrbitControls) { say("The 3D library did not load. Check the connection and reload the page.", true); return; }
+
+  const stage = $("stage");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
+  stage.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.08;
+
+  // Studio lighting: soft sky/ground fill, warm key front-left with soft shadows, cool fill right, rim behind, light from below.
+  scene.add(new THREE.HemisphereLight(0xf4f7fb, 0x3a4350, 0.55));
+  const key = new THREE.DirectionalLight(0xfff4e8, 1.25); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004;
+  scene.add(key, key.target);
+  const fill = new THREE.DirectionalLight(0xdfeaff, 0.45), rim = new THREE.DirectionalLight(0xffffff, 0.7), under = new THREE.DirectionalLight(0xffffff, 0.35);
+  scene.add(fill, rim, under);
+
+  const clip = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x1b2633, transparent: true, opacity: 0.75 });
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x2f6fa8, transparent: true, opacity: 0.45 });
+  const solidMats = [];
+  const allMats = () => [...solidMats, edgeMat, wireMat];
+
+  // CAD files are Z-up in mm; three.js is Y-up. Every part shares the CAD frame, so the files' own positions are the assembled pose.
+  const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root);
+  const loader = new THREE.STLLoader();
+
+  async function fetchModel(url, onBytes) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(url + " answered " + res.status);
+    const reader = res.body.getReader(); const chunks = []; let n = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); n += value.length; onBytes(value.length); }
+    const raw = new Uint8Array(n); let o = 0; for (const c of chunks) { raw.set(c, o); o += c.length; }
+    // Files ship as base64 text (the page host serves text, not .stl); decode back to the STL bytes.
+    const bin = atob(new TextDecoder().decode(raw).replace(/\s+/g, ""));
+    const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+
+  // Hex colors are sRGB; the renderer outputs sRGB, so convert to linear or every part renders pale.
+  const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+  const parts = CONFIG.parts.map((p, i) => ({ ...p, i, want: p.visible, grp: null, edges: null, wire: null, mat: null, loading: null }));
+  let wireOn = false, edgesOn = true, explodeF = 0, matOverride = null, cutF = 0;
+
+  // Frame the stage from the whole assembled model. The builder measures every part's STL (CAD frame, mm), so the
+  // ground, grid, lights, camera and cut range are right before any file arrives and stay right when a hidden part loads.
+  // CAD (x, y, z) shows in three.js as (x, z, -y).
+  const [x0, y0, z0] = CONFIG.bounds.min, [x1, y1, z1] = CONFIG.bounds.max;
+  root.position.y = -z0;
+  const box = new THREE.Box3(new THREE.Vector3(x0, 0, -y1), new THREE.Vector3(x1, z1 - z0, -y0));
+  const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+  const R = Math.max(size.x, size.y, size.z);
+  if (CONFIG.size) $("size").textContent = CONFIG.size.map((v) => v.toFixed(1)).join(" × ") + " mm (W × D × H, printed parts)";
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(R * 8, R * 8), new THREE.ShadowMaterial({ opacity: 0.28 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(ctr.x, -0.05, ctr.z); ground.receiveShadow = true; scene.add(ground);
+  const gridSize = Math.ceil(R * 2.2 / 10) * 10;   // 10 mm squares for scale
+  const grid = new THREE.GridHelper(gridSize, gridSize / 10, 0x5a6878, 0x3a4552);
+  grid.material.transparent = true; grid.material.opacity = 0.35; grid.position.set(ctr.x, 0, ctr.z); scene.add(grid);
+  const L = (x, y, z) => new THREE.Vector3(ctr.x + x * R, ctr.y + y * R, ctr.z + z * R);
+  key.position.copy(L(-0.95, 1.4, 1.15)); key.target.position.copy(ctr);
+  Object.assign(key.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: R * 6 }); key.shadow.camera.updateProjectionMatrix();
+  fill.position.copy(L(1.15, 0.45, 0.65)); rim.position.copy(L(0.2, 0.95, -1.45)); under.position.copy(L(0, -1.45, 0.3));
+
+  function build(p, buf) {
+    const g = loader.parse(buf); g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: lin(p.color), roughness: p.reference ? 0.5 : 0.42, metalness: 0, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, clippingPlanes: cutF > 0 ? [clip] : [] });
+    if (matOverride && !p.reference) mat.color.copy(lin(matOverride));
+    solidMats.push(mat);
+    const mesh = new THREE.Mesh(g, mat); mesh.castShadow = true; mesh.receiveShadow = true;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), edgeMat); edges.visible = edgesOn;
+    const grp = new THREE.Group(); grp.add(mesh, edges); grp.visible = false; root.add(grp);
+    Object.assign(p, { grp, edges, mat, geo: g });
+    if (wireOn) addWire(p);
+    placeExplode(p);
+  }
+  function addWire(p) {   // wireframe is built the first time it is asked for: it is heavy on big files
+    if (!p.wire && p.geo) { p.wire = new THREE.LineSegments(new THREE.WireframeGeometry(p.geo), wireMat); p.grp.add(p.wire); }
+    if (p.wire) p.wire.visible = wireOn;
+  }
+  function placeExplode(p) { const e = p.explode || [0, 0, 0]; if (p.grp) p.grp.position.set(e[0] * explodeF, e[1] * explodeF, e[2] * explodeF); }
+
+  // Visibility has one source of truth. Each part keeps what the user asked for (want); a shown part that already
+  // contains others (a view-only assembly, "hides") covers them while it is on. Every change ends in refresh().
+  const coveredBy = (p) => parts.find((a) => a !== p && a.want && (a.hides || []).includes(p.name));
+  const shown = (p) => p.want && !coveredBy(p);
+  let progress = null;
+  function refresh() {
+    parts.forEach((p) => {
+      p.chip.setAttribute("aria-pressed", shown(p));
+      if (p.grp) p.grp.visible = shown(p);
+      else if (shown(p) && !p.loading) {
+        p.loading = fetchModel(p.url, (n) => progress && progress(n))
+          .then((buf) => { build(p, buf); })
+          .catch(() => { p.want = false; say("“" + p.name + "” did not load. Turn it on again to retry.", true); })
+          .finally(() => { p.loading = null; if (!parts.some((q) => q.loading)) { if (!status.classList.contains("bad")) status.hidden = true; progress = null; } refresh(); });
+      }
+    });
+  }
+
+  // Camera views (three.js frame: x right, y up, +z toward the viewer = the part's front, which is CAD -y).
+  const views = [
+    ["¾ front", [-0.55, 0.42, 0.72]], ["Front", [0, 0.12, 1]], ["Right", [1, 0.15, 0.05]], ["Top", [0, 1, 0.06]],
+    ["Back", [0.45, 0.35, -0.82]], ["Underside", [-0.3, -0.75, 0.6]],
+  ];
+  // Camera framing follows the explode slider: it blends from the assembled box to the fully exploded box,
+  // so a preset view keeps every part on screen as the parts spread.
+  const eb = CONFIG.explodeBounds || CONFIG.bounds;
+  function frame() {
+    const f = explodeF, m = (a, b) => a.map((v, k) => v + (b[k] - v) * f);
+    const [a0, b0, c0] = m(CONFIG.bounds.min, eb.min), [a1, b1, c1] = m(CONFIG.bounds.max, eb.max);
+    const fb = new THREE.Box3(new THREE.Vector3(a0, c0 - z0, -b1), new THREE.Vector3(a1, c1 - z0, -b0));
+    const sz = fb.getSize(new THREE.Vector3());
+    return { c: fb.getCenter(new THREE.Vector3()), dist: Math.max(sz.x, sz.y, sz.z) * 2.3 };
+  }
+  let anim = null, view = 0;   // view: the preset in use, or null once the user moves the camera
+  function goTo(i, instant) {
+    view = i;
+    const dir = new THREE.Vector3(...views[i][1]).normalize();
+    const fr = frame(), t1 = fr.c.clone(), p1 = fr.c.clone().addScaledVector(dir, fr.dist * Math.max(1, 1.1 / camera.aspect));   // back off on tall, narrow screens so the width fits
+    controls.maxDistance = Math.max(controls.maxDistance, t1.distanceTo(p1) * 3);   // never clamp a framed view closer than asked
+    const t0 = controls.target.clone(), p0 = camera.position.clone();
+    $("views").querySelectorAll(".chip").forEach((b, j) => b.setAttribute("aria-pressed", j === i));
+    if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) { anim = null; controls.target.copy(t1); camera.position.copy(p1); return; }
+    const start = performance.now();
+    anim = (now) => { let k = Math.min(1, (now - start) / 700); k = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      controls.target.lerpVectors(t0, t1, k); camera.position.lerpVectors(p0, p1, k); if (k >= 1) anim = null; };
+  }
+  function chip(text, on, tip) { const b = document.createElement("button"); b.className = "chip"; b.textContent = text; b.setAttribute("aria-pressed", !!on); if (tip) b.title = tip; return b; }
+  function toggle(btn, fn) { btn.addEventListener("click", () => { const on = btn.getAttribute("aria-pressed") !== "true"; btn.setAttribute("aria-pressed", on); fn(on); }); }
+
+  views.forEach(([name], i) => { const b = chip(name, i === 0, "Move the camera to the " + name.toLowerCase() + " view"); b.onclick = () => goTo(i); $("views").append(b); });
+  controls.addEventListener("start", () => { anim = null; view = null; $("views").querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", false)); });
+  controls.minDistance = R * 0.05; controls.maxDistance = frame().dist * 6;
+
+  toggle($("l-edges"), (on) => { edgesOn = on; parts.forEach((p) => p.edges && (p.edges.visible = on)); });
+  toggle($("l-wire"), (on) => { wireOn = on; parts.forEach(addWire); });
+
+  // Material: "As designed" keeps each part's own color; the others recolor every printed (non-reference) part.
+  const palette = [["As designed", null], ["White PETG", "#ecebe6"], ["Grey", "#9aa1a8"], ["Black", "#26282b"], ["Orange", "#d9762b"]];
+  palette.forEach(([name, hex], i) => {
+    const b = chip("", i === 0, hex ? "Show the printed parts in " + name : "Each part in its own color");
+    if (hex) { const s = document.createElement("span"); s.className = "swatch"; s.style.background = hex; b.append(s); }
+    b.append(name);
+    b.onclick = () => {
+      $("mats").querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", o === b)); matOverride = hex;
+      parts.forEach((p) => { if (p.mat && !p.reference) p.mat.color.copy(lin(hex || p.color)); });
+      edgeMat.color.set(hex === "#26282b" ? 0xc9d3de : 0x1b2633);
+    };
+    $("mats").append(b);
+  });
+
+  // Parts: one chip per part with its color swatch (the legend), plus Explode when any part has an offset.
+  parts.forEach((p) => {
+    const b = chip("", false, (p.reference ? "Reference only, not a print file. " : "") + "Show or hide " + p.name);
+    const s = document.createElement("span"); s.className = "swatch"; s.style.background = p.color; b.append(s, p.name + (p.reference ? " (ref)" : ""));
+    b.addEventListener("click", () => {
+      const turnOn = !shown(p);
+      if (turnOn) { const a = coveredBy(p); if (a) a.want = false; p.want = true; status.classList.remove("bad"); status.hidden = true; }
+      else p.want = false;
+      if (turnOn && !p.grp) { let got = 0; progress = (n) => { got += n; say("Loading " + p.name + "… " + Math.round(got / 1024).toLocaleString() + " of " + Math.round(p.bytes / 1024).toLocaleString() + " KB"); }; }
+      refresh();
+    });
+    p.chip = b; $("parts").append(b);
+  });
+  // Explode: a slider from assembled (0) to each part's full offset (100%), so the user can watch parts slide apart.
+  if (parts.some((p) => p.explode)) {
+    const wrap = document.createElement("div"); wrap.className = "slider"; wrap.title = "Slide the parts apart to show how they fit";
+    wrap.innerHTML = '<span>Explode</span><input type="range" min="0" max="100" step="1" value="0" aria-label="Explode"><span>together</span>';
+    const [, inp, out] = wrap.children;
+    inp.addEventListener("input", () => { explodeF = inp.value / 100; parts.forEach(placeExplode);
+      out.textContent = explodeF > 0 ? Math.round(explodeF * 100) + "% apart" : "together";
+      if (view !== null) goTo(view, true); });
+    $("parts").after(wrap);
+  }
+
+  // Trackpad pan: Shift plus a light two-finger swipe moves the model with the fingers (no click needed).
+  // Pinch (which the browser reports with Ctrl) and plain scrolling still zoom. Runs before the orbit controls see the event.
+  stage.addEventListener("wheel", (e) => {
+    if (!e.shiftKey || e.ctrlKey) return;
+    e.preventDefault(); e.stopPropagation(); anim = null; view = null;
+    $("views").querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", false));
+    const dist = camera.position.distanceTo(controls.target);
+    const k = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.max(1, stage.clientHeight);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+    const move = right.multiplyScalar(e.deltaX * k).add(up.multiplyScalar(-e.deltaY * k));
+    camera.position.add(move); controls.target.add(move);
+  }, { capture: true, passive: false });
+
+  // Section cut: pick an axis, then slide. The range is the assembled box; the slider at its start means "off".
+  const AX = { X: [new THREE.Vector3(1, 0, 0), box.min.x, box.max.x, "left to right"],
+               Y: [new THREE.Vector3(0, 0, -1), -box.max.z, -box.min.z, "front to back"],
+               Z: [new THREE.Vector3(0, -1, 0), -box.max.y, -box.min.y, "top down"] };
+  let axis = "X";
+  function applyCut() {
+    const [n, lo, hi] = AX[axis]; cutF = +$("cut").value / 1000; const on = cutF > 0;
+    clip.normal.copy(n); clip.constant = -(lo + (hi - lo) * cutF);
+    allMats().forEach((m) => { m.clippingPlanes = on ? [clip] : []; m.needsUpdate = true; });
+    $("cutv").textContent = on ? Math.round(cutF * 100) + "% " + AX[axis][3] : "off";
+  }
+  Object.keys(AX).forEach((k) => {
+    const b = chip(k === "X" ? "Side to side" : k === "Y" ? "Front to back" : "Top down", k === axis, "Cut " + AX[k][3]);
+    b.onclick = () => { axis = k; $("axes").querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", o === b)); applyCut(); };
+    $("axes").append(b);
+  });
+  $("cut").addEventListener("input", applyCut);
+
+  // Keep the model clear of the panel: shift right on wide screens, lift above the bottom sheet on phones,
+  // and refit the current preset view whenever the window changes shape.
+  function resize() {
+    const w = stage.clientWidth, h = Math.max(1, stage.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h;
+    if (w > 900) camera.setViewOffset(w, h, -160, 0, w, h);
+    else if (w <= 640) camera.setViewOffset(w, h, 0, h * 0.2, w, h);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    if (view !== null) goTo(view, true);
+  }
+  new ResizeObserver(resize).observe(stage); resize();
+
+  // First load: every part that starts shown. The progress total comes from the real file sizes.
+  const first = parts.filter(shown), total = first.reduce((s, p) => s + p.bytes, 0); let got = 0;
+  progress = (n) => { got += n; say("Loading model… " + Math.round(got / 1024).toLocaleString() + " of " + Math.round(total / 1024).toLocaleString() + " KB"); };
+  if (first.length) say("Loading model…"); else status.hidden = true;
+  refresh();
+  renderer.setAnimationLoop((now) => { if (anim) anim(now); controls.update(); renderer.render(scene, camera); });
+})();
+</script>
