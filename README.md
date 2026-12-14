@@ -30,17 +30,6 @@ The config format is documented at the top of `scripts/build_viewer.py`. The pag
 
 ## Examples
 
-### Pyramid light stand
-
-The stand is my design. The pyramid on it is the two-piece "Impossible Pyramid" by RJ Design, shown as a plain
-pointed stand-in traced from its outline, and the plate, light and cable are approximate stand-ins.
-
-[Open the 3D viewer](https://claude.ai/artifact/UjPhRxMmx1duyyaXZPBMjh)
-
-| ![Pyramid light stand, assembled](images/pyramid-assembled.jpg) | ![Pyramid light stand, exploded](images/pyramid-exploded.jpg) |
-|---|---|
-| Assembled | Exploded |
-
 ### Charger dock
 
 My desk dock that stands Anker Prime power banks upright with their screens visible and hides the Anker Prime
