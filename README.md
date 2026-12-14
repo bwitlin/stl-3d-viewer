@@ -3,6 +3,14 @@
 A [Claude Code](https://claude.com/claude-code) skill that turns STL files into a lit, interactive 3D web page:
 turn it, explode it, cut through it and toggle parts, on a desktop or a phone.
 
+![The viewer on a desktop: controls on the left, the AP2 coupler exploded on the right](images/viewer-desktop.jpg)
+
+On a phone the controls fold into a bottom sheet that keeps the Explode slider in reach. Tap the handle to open it.
+
+| ![Phone, controls folded](images/viewer-phone-folded.jpg) | ![Phone, controls open](images/viewer-phone-open.jpg) |
+|---|---|
+| Controls folded | Controls open |
+
 ## Install
 
 ```bash
