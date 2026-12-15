@@ -37,6 +37,8 @@ The config format is documented at the top of `scripts/build_viewer.py`. The pag
 
 ### Charger dock
 
+![The finished charger dock with four power banks standing in it, from its assembly guide](images/dock-finished.jpg)
+
 My desk dock that stands Anker Prime power banks upright with their screens visible and hides the Anker Prime
 charger that charges them. The banks, charger, cables and screws are stand-ins. Not made by or affiliated with Anker.
 
@@ -47,6 +49,8 @@ charger that charges them. The banks, charger, cables and screws are stand-ins. 
 | Assembled | Exploded |
 
 ### AP2 coupler
+
+![The finished AP2 coupler mounted on the fume extractor with both hoses attached, from its assembly guide](images/ap2-finished.jpg)
 
 My two-machine diverter for the xTool SafetyPro AP2 Max fume extractor: a dial turns a geared flap that picks which
 hose is live, with a center "both open" position. All eleven printed parts and the
