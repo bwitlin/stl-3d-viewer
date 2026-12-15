@@ -2,7 +2,7 @@
 
 A Claude Code skill that turns STL files into a lit, interactive 3D web page:
 turn it, explode it, cut through it and toggle parts, on a desktop or a phone.
-Outer parts can go see-through, and parts that move together, like gears, turn with a slider.
+Outer parts can be shown with transparency, and parts that move together, like gears, turn with a slider.
 
 ## How I use it
 
