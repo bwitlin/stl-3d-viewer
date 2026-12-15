@@ -2,10 +2,15 @@
 
 A Claude Code skill that turns STL files into a lit, interactive 3D web page:
 turn it, explode it, cut through it and toggle parts, on a desktop or a phone.
+Outer parts can go see-through, and parts that move together, like gears, turn with a slider.
 
-![The viewer on a desktop: controls on the left, the AP2 coupler exploded on the right](images/viewer-desktop.jpg)
+## How I use it
 
-On a phone the controls fold into a bottom sheet that keeps the Explode slider in reach. Tap the handle to open it.
+I use this skill with Claude Code to check my models and assemblies before I commit a change or print a part. Seeing the parts turned, exploded and cut through is much easier than reading measurements.
+
+![The viewer on a desktop: controls on the left, the AP2 coupler see-through on the right with the dial turned to the right-hose stop](images/viewer-desktop.jpg)
+
+On a phone the controls fold into a bottom sheet that keeps the Explode, See-through and Dial sliders in reach. Tap the handle to open it.
 
 | ![Phone, controls folded](images/viewer-phone-folded.jpg) | ![Phone, controls open](images/viewer-phone-open.jpg) |
 |---|---|
@@ -45,7 +50,8 @@ charger that charges them. The banks, charger, cables and screws are stand-ins. 
 
 My two-machine diverter for the xTool SafetyPro AP2 Max fume extractor: a dial turns a geared flap that picks which
 hose is live, with a center "both open" position. All eleven printed parts and the
-magnets are shown, seen from the back, exploded along the dial axis in assembly order. Not made by or affiliated with xTool.
+magnets are shown, seen from the back, exploded along the dial axis in assembly order. The Dial slider turns the dial,
+both gears and the flap at the real 5:3 ratio. Not made by or affiliated with xTool.
 
 [Open the 3D viewer](https://claude.ai/artifact/PaU7zEx8tYSfZPDG6L18dM)
 
