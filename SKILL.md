@@ -21,12 +21,15 @@ page. Publish it as a claude.ai Artifact or host the folder anywhere static.
    both parts it joins. Give each group its own color and an explode offset that clears its neighbors.
 2. **Write the config** (keys are documented at the top of `scripts/build_viewer.py`). The subtitle names
    each part's version and date.
+   Outer shells that hide moving parts get `"ghost": true` (adds a See-through slider). Parts that turn
+   together (gears, a flap) go in `motion` with axes and ratio from the project's measured sources.
 3. **Build:** `python3 ~/.claude/skills/stl-3d-viewer/scripts/build_viewer.py <config.json> <out_dir>`.
    It checks every STL, prints triangles, size and sha256 per part, and prints the publish arguments.
 4. **Look at it first.** Serve the folder (`python3 -m http.server -d <out_dir>`) and check: no console
    errors; every part toggle; explode at 100% with every part on (every part visible, none inside another,
    all on screen); all three cut directions; desktop and phone window sizes (on a phone the model stays framed above the bottom sheet, and the sheet folds away
-   and back with its handle).
+   and back with its handle). With ghost parts: See-through at 100% with explode and a cut. With motion: every
+   named stop, both directions, and Play.
 5. **Publish** with the Artifact tool using the printed `file_path` and `files`. Artifacts start private.
 6. **Hand over** the link, a screenshot and the STL paths.
 

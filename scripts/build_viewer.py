@@ -14,17 +14,27 @@ config.json (all paths absolute; units mm; CAD files Z-up, all parts in one shar
     {"name": "USB-C cables", "file": "/abs/view-only/cables.stl", "color": "#2b2e33",
      "explode": [0, 60, 215], "reference": true}
   ],
-  "notes": "optional one line shown under the controls"
+  "notes": "optional one line shown under the controls",
+  "motion": {                                 # optional: one slider (plus Play) that turns linked parts
+    "label": "Dial", "min": -12, "max": 79.2, "start": 0, "center": 33.6,
+    "stops": [[-12, "Left hose"], [33.6, "Both open"], [79.2, "Right hose"]],
+    "joints": [{"parts": ["Dial"], "point": [0, 0, 48], "axis": [0, 1, 0], "ratio": 1},
+               {"parts": ["Flap"], "point": [0, 0, 0], "axis": [0, 1, 0], "ratio": -1.666666667}]
+  }
 }
 Part keys: name (unique), file (required); color (hex, default white PETG #ecebe6); explode ([x,y,z] mm, CAD
 frame, moved by the Explode slider; the camera pulls back to keep every exploded part on screen); visible (shown at start, default true; a part not shown at start
 loads only when the viewer turns it on, so big view-only files cost nothing until asked for); reference (bought or
-view-only geometry, labeled "ref"); hides (names of parts this part already contains: they are covered
+view-only geometry, labeled "ref"); ghost (an outer part the See-through slider fades so the parts inside
+stay visible; the slider appears when any part has it); hides (names of parts this part already contains: they are covered
 while it is shown; only for a part that cannot be split, since a merged part cannot explode).
 
 Writes <out_dir>/index.html and <out_dir>/parts/<nn>-<slug>.stl.b64.txt (the Artifact host serves text, not
 .stl, so each STL ships as base64 text and the page decodes it). Measures every STL so the page frames the
-whole assembly from the start. Prints one line per part (triangles, size, sha256) and the Artifact publish
+whole assembly from the start. motion: the slider value is the input angle in degrees from the exported pose
+(start); each joint turns its parts by ratio x value about the line through point (CAD frame, mm) along axis,
+right-handed. Take every number (axes, ratio, end stops) from the project's own measured sources, never from
+memory. Prints one line per part (triangles, size, sha256) and the Artifact publish
 arguments. Fails loudly on a bad config, a missing or unreadable STL, or files over the host limits.
 """
 import base64, hashlib, html, json, math, os, re, struct, sys
@@ -89,8 +99,30 @@ def check_config(cfg):
         h = p.get("hides", [])
         if not isinstance(h, list) or any(x not in names or x == nm for x in h):
             fail(f"part {nm!r}: hides must list names of other parts")
-        if not isinstance(p.get("visible", True), bool) or not isinstance(p.get("reference", False), bool):
-            fail(f"part {nm!r}: visible and reference must be true or false")
+        if not all(isinstance(p.get(k, False), bool) for k in ("visible", "reference", "ghost")):
+            fail(f"part {nm!r}: visible, reference and ghost must be true or false")
+    m = cfg.get("motion")
+    if m is not None:
+        num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+        vec = lambda v: isinstance(v, list) and len(v) == 3 and all(num(c) for c in v)
+        if not isinstance(m, dict) or not isinstance(m.get("label"), str) or not m["label"].strip():
+            fail("motion needs a label")
+        if not all(num(m.get(k)) for k in ("min", "max", "start")) or not m["min"] <= m["start"] <= m["max"] or m["min"] >= m["max"]:
+            fail("motion needs numbers min < max with min <= start <= max")
+        if "center" in m and not (num(m["center"]) and m["min"] <= m["center"] <= m["max"]):
+            fail("motion center must be a number between min and max")
+        st = m.get("stops", [])
+        if not isinstance(st, list) or any(not (isinstance(x, list) and len(x) == 2 and num(x[0]) and isinstance(x[1], str)) for x in st):
+            fail("motion stops must be [[angle, \"name\"], ...]")
+        js, seen = m.get("joints"), set()
+        if not isinstance(js, list) or not js:
+            fail("motion needs at least one joint")
+        for j in js:
+            if not isinstance(j, dict) or not vec(j.get("point")) or not vec(j.get("axis")) or not num(j.get("ratio")) or not any(j["axis"]):
+                fail("each motion joint needs point [x,y,z], a non-zero axis [x,y,z] and a ratio")
+            if not isinstance(j.get("parts"), list) or not j["parts"] or any(x not in names or x in seen for x in j["parts"]):
+                fail("each motion joint lists part names, each part in one joint only")
+            seen.update(j["parts"])
 
 
 def main():
@@ -130,14 +162,14 @@ def main():
         page_parts.append({
             "name": p["name"], "url": rel, "bytes": len(b64), "color": p.get("color", "#ecebe6"),
             "explode": p.get("explode"), "visible": p.get("visible", True),
-            "reference": p.get("reference", False), "hides": p.get("hides", []), "sha": sha[:12],
+            "reference": p.get("reference", False), "ghost": p.get("ghost", False), "hides": p.get("hides", []), "sha": sha[:12],
         })
         print(f"  {p['name']}: {tris} triangles, {len(b64)/1e6:.2f} MB base64, sha256 {sha[:12]}  ({f})")
 
     page_cfg = {"title": cfg["title"], "subtitle": cfg.get("subtitle", ""), "notes": cfg.get("notes", ""),
                 "bounds": {"min": lo, "max": hi}, "explodeBounds": {"min": elo, "max": ehi},
                 "size": [round(b - a, 1) for a, b in zip(plo_all, phi_all)] if math.isfinite(plo_all[0]) else None,
-                "parts": page_parts}
+                "parts": page_parts, "motion": cfg.get("motion")}
     tpl = open(TEMPLATE, encoding="utf-8").read()
     for key in ("/*__CONFIG__*/", "__TITLE__"):
         if tpl.count(key) != 1:

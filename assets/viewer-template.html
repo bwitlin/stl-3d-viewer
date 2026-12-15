@@ -41,6 +41,10 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
 .swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; vertical-align: -1px; margin-right: 6px; border: 1px solid rgba(0,0,0,0.4); }
 .slider { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.slider > span:first-child { min-width: 78px; }
+.slider .out { min-width: 92px; text-align: right; }
+.slider button.chip { min-height: 28px; padding: 3px 10px; }
+button.chip:disabled { opacity: 0.45; cursor: not-allowed; }
 .note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0; }
 #status { position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 13px var(--mono); color: var(--muted); text-align: center; max-width: 80vw; }
 #status.bad { color: var(--bad); }
@@ -135,8 +139,8 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
   const clip = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
   const edgeMat = new THREE.LineBasicMaterial({ color: 0x1b2633, transparent: true, opacity: 0.75 });
   const wireMat = new THREE.LineBasicMaterial({ color: 0x2f6fa8, transparent: true, opacity: 0.45 });
-  const solidMats = [];
-  const allMats = () => [...solidMats, edgeMat, wireMat];
+  const solidMats = [], edgeMats = [edgeMat], wireMats = [wireMat];
+  const allMats = () => [...solidMats, ...edgeMats, ...wireMats];
 
   // CAD files are Z-up in mm; three.js is Y-up. Every part shares the CAD frame, so the files' own positions are the assembled pose.
   const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root);
@@ -157,7 +161,10 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
   // Hex colors are sRGB; the renderer outputs sRGB, so convert to linear or every part renders pale.
   const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
   const parts = CONFIG.parts.map((p, i) => ({ ...p, i, want: p.visible, grp: null, edges: null, wire: null, mat: null, loading: null }));
-  let wireOn = false, edgesOn = true, explodeF = 0, matOverride = null, cutF = 0;
+  let wireOn = false, edgesOn = true, explodeF = 0, matOverride = null, cutF = 0, ghostF = 0, motionV = 0;
+  // Motion (optional): one input angle turns each joint's parts by ratio x angle about the joint's axis line (CAD frame).
+  const motion = CONFIG.motion || null;
+  if (motion) { motionV = motion.start; parts.forEach((p) => { p.joint = motion.joints.find((j) => j.parts.includes(p.name)) || null; }); }
 
   // Frame the stage from the whole assembled model. The builder measures every part's STL (CAD frame, mm), so the
   // ground, grid, lights, camera and cut range are right before any file arrives and stay right when a hidden part loads.
@@ -185,14 +192,34 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
     if (matOverride && !p.reference) mat.color.copy(lin(matOverride));
     solidMats.push(mat);
     const mesh = new THREE.Mesh(g, mat); mesh.castShadow = true; mesh.receiveShadow = true;
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), edgeMat); edges.visible = edgesOn;
-    const grp = new THREE.Group(); grp.add(mesh, edges); grp.visible = false; root.add(grp);
-    Object.assign(p, { grp, edges, mat, geo: g });
+    let em = edgeMat; if (p.ghost) { em = edgeMat.clone(); edgeMats.push(em); }   // see-through parts fade their own lines
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), em); edges.visible = edgesOn;
+    // grp carries the explode offset; spin turns about the joint's axis line; body holds the geometry in the CAD frame.
+    const grp = new THREE.Group(), spin = new THREE.Group(), body = new THREE.Group();
+    body.add(mesh, edges); spin.add(body); grp.add(spin); grp.visible = false; root.add(grp);
+    if (p.joint) { spin.position.fromArray(p.joint.point); body.position.fromArray(p.joint.point).negate(); }
+    Object.assign(p, { grp, spin, body, mesh, edges, edgeMat: em, mat, geo: g });
     if (wireOn) addWire(p);
-    placeExplode(p);
+    placeExplode(p); placeJoint(p); applyGhost(p);
+  }
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  function placeJoint(p) {
+    if (!p.joint || !p.spin) return;
+    p.spin.quaternion.setFromAxisAngle(new THREE.Vector3().fromArray(p.joint.axis).normalize(), THREE.MathUtils.degToRad(p.joint.ratio * motionV));
+  }
+  // See-through: parts marked ghost fade toward 15% so the parts inside stay solid and visible.
+  function applyGhost(p) {
+    if (!p.ghost || !p.mat) return;
+    const on = ghostF > 0, a = 1 - 0.85 * ghostF;
+    if (p.mat.transparent !== on) { p.mat.transparent = on; p.mat.depthWrite = !on; p.mat.needsUpdate = true; }
+    p.mat.opacity = a; p.edgeMat.opacity = 0.75 * a; if (p.wire) p.wire.material.opacity = 0.45 * a;
+    p.mesh.renderOrder = on ? 2 : 0; p.edges.renderOrder = on ? 3 : 0; p.mesh.castShadow = ghostF < 0.5;
   }
   function addWire(p) {   // wireframe is built the first time it is asked for: it is heavy on big files
-    if (!p.wire && p.geo) { p.wire = new THREE.LineSegments(new THREE.WireframeGeometry(p.geo), wireMat); p.grp.add(p.wire); }
+    if (!p.wire && p.geo) {
+      let wm = wireMat; if (p.ghost) { wm = wireMat.clone(); wm.clippingPlanes = cutF > 0 ? [clip] : []; wireMats.push(wm); }
+      p.wire = new THREE.LineSegments(new THREE.WireframeGeometry(p.geo), wm); p.body.add(p.wire); applyGhost(p);
+    }
     if (p.wire) p.wire.visible = wireOn;
   }
   function placeExplode(p) { const e = p.explode || [0, 0, 0]; if (p.grp) p.grp.position.set(e[0] * explodeF, e[1] * explodeF, e[2] * explodeF); }
@@ -245,7 +272,7 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
     root.updateMatrixWorld(true);
     parts.forEach((p) => { if (!(p.grp && p.grp.visible)) return;   // up to ~1500 surface points per part: tighter than its box
       const pos = p.geo.attributes.position, step = Math.max(1, Math.floor(pos.count / 1500));
-      for (let k = 0; k < pos.count; k += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(p.grp.matrixWorld)); });
+      for (let k = 0; k < pos.count; k += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(p.mesh.matrixWorld)); });
     if (!pts.length) corners(fr.box);
     let t = fr.c.clone(), d = 0;
     const fitD = () => { d = 0; for (const p of pts) { const v = p.clone().sub(t);
@@ -292,7 +319,7 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
     b.onclick = () => {
       $("mats").querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", o === b)); matOverride = hex;
       parts.forEach((p) => { if (p.mat && !p.reference) p.mat.color.copy(lin(hex || p.color)); });
-      edgeMat.color.set(hex === "#26282b" ? 0xc9d3de : 0x1b2633);
+      edgeMats.forEach((m) => m.color.set(hex === "#26282b" ? 0xc9d3de : 0x1b2633));
     };
     $("mats").append(b);
   });
@@ -319,6 +346,46 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
       out.textContent = explodeF > 0 ? Math.round(explodeF * 100) + "% apart" : "together";
       if (view !== null) goTo(view, true); });
     $("primary").append(wrap);   // kept above the fold so it stays reachable when the controls are hidden
+  }
+  // See-through: one slider, shown when any part is marked ghost.
+  if (parts.some((p) => p.ghost)) {
+    const wrap = document.createElement("div"); wrap.className = "slider"; wrap.title = "Fade the outer parts to see the moving parts inside";
+    wrap.innerHTML = '<span>See-through</span><input type="range" min="0" max="100" step="1" value="0" aria-label="See-through"><span class="out">solid</span>';
+    const [, inp, out] = wrap.children;
+    inp.addEventListener("input", () => { ghostF = inp.value / 100; parts.forEach(applyGhost);
+      out.textContent = ghostF > 0 ? Math.round(ghostF * 100) + "% clear" : "solid"; });
+    $("primary").append(wrap);
+  }
+  // Motion: a slider over the input's range plus Play. The readout is the angle from the center stop and the
+  // nearest named stop. Play sweeps end to end and back; with reduced motion it is off and the slider still works.
+  if (motion) {
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const wrap = document.createElement("div"); wrap.className = "slider"; wrap.title = "Turn the " + motion.label.toLowerCase() + "; the linked parts turn with it at the real ratio";
+    wrap.innerHTML = '<span></span><input type="range" step="0.1"><span class="out"></span><button class="chip" aria-pressed="false">Play</button>';
+    const [lab, inp, out, play] = wrap.children;
+    lab.textContent = motion.label; inp.min = motion.min; inp.max = motion.max; inp.value = motion.start; inp.setAttribute("aria-label", motion.label);
+    const c0 = motion.center ?? (motion.min + motion.max) / 2;
+    function setMotion(v) {
+      motionV = v; parts.forEach(placeJoint); inp.value = v;
+      const near = (motion.stops || []).find(([a]) => Math.abs(a - v) < 1.5), rel = Math.round(v - c0);
+      out.textContent = (rel > 0 ? "+" : "") + rel + "°" + (near ? " " + near[1] : "");
+    }
+    let run = null;
+    function stop() { run = null; play.setAttribute("aria-pressed", false); play.textContent = "Play"; }
+    function syncReduce() { play.disabled = reduce.matches; play.title = reduce.matches ? "Off because this device asks for reduced motion; drag the slider instead" : "Turn the " + motion.label.toLowerCase() + " end to end and back"; if (reduce.matches) stop(); }
+    reduce.addEventListener ? reduce.addEventListener("change", syncReduce) : reduce.addListener(syncReduce);
+    play.onclick = () => {
+      if (run) return stop();
+      const mid = (motion.min + motion.max) / 2, half = (motion.max - motion.min) / 2;
+      const ph0 = Math.acos(Math.max(-1, Math.min(1, (mid - motionV) / half)));   // start the wave where the slider is now
+      const t0 = performance.now(), period = 8000;
+      run = (now) => setMotion(mid - half * Math.cos(ph0 + (now - t0) / period * 2 * Math.PI));
+      play.setAttribute("aria-pressed", true); play.textContent = "Pause";
+    };
+    inp.addEventListener("input", () => { if (run) stop(); setMotion(+inp.value); });
+    syncReduce(); setMotion(motion.start);
+    $("primary").append(wrap);
+    motion.tick = (now) => run && run(now);
   }
 
   // Trackpad pan: Shift plus a light two-finger swipe moves the model with the fingers (no click needed).
@@ -380,6 +447,6 @@ button.chip:focus-visible, input:focus-visible { outline: 2px solid var(--accent
   progress = (n) => { got += n; say("Loading model… " + Math.round(got / 1024).toLocaleString() + " of " + Math.round(total / 1024).toLocaleString() + " KB"); };
   if (first.length) say("Loading model…"); else status.hidden = true;
   refresh();
-  renderer.setAnimationLoop((now) => { if (anim) anim(now); controls.update(); renderer.render(scene, camera); });
+  renderer.setAnimationLoop((now) => { if (anim) anim(now); if (motion) motion.tick(now); controls.update(); renderer.render(scene, camera); });
 })();
 </script>
